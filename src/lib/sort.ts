@@ -1,8 +1,9 @@
-import fs from 'fs'
-import path from 'path'
+import fs from 'node:fs'
+import path from 'node:path'
 import { downloadAssets } from './downloader'
 import { serializeToXml } from './serializer'
 import { removeScan } from './scan-repository'
+import { moveFile } from './move-file'
 import type { Media } from '@/model/Media'
 
 export const sortFile = async (params: { media: Media; outDir: string }) => {
@@ -16,27 +17,12 @@ export const sortFile = async (params: { media: Media; outDir: string }) => {
   })
   serializeToXml({ metadata: params.media.currentMetadata, outDir: dir })
 
-  return await new Promise<void>((resolve, reject) => {
-    fs.copyFile(
-      params.media.path,
-      path.join(
-        dir,
-        `${params.media.currentMetadata.id!}${params.media.currentMetadata.part ? `-pt${params.media.currentMetadata.part}` : ''}${path.extname(params.media.path)}`,
-      ),
-      (err) => {
-        if (err) {
-          reject(err)
-        } else {
-          fs.rm(params.media.path, (err) => {
-            if (err) {
-              reject(err)
-            } else {
-              removeScan(params.media.path)
-              resolve()
-            }
-          })
-        }
-      },
-    )
-  })
+  await moveFile(
+    params.media.path,
+    path.join(
+      dir,
+      `${params.media.currentMetadata.id!}${params.media.currentMetadata.part ? `-pt${params.media.currentMetadata.part}` : ''}${path.extname(params.media.path)}`,
+    ),
+  )
+  removeScan(params.media.path)
 }

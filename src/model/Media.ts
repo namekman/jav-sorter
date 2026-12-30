@@ -4,6 +4,7 @@ export type Media = {
   path: string
   currentMetadata: Metadata
   metadatas: {
+    sourceProvider: string
     metadata: Metadata
   }[]
 }

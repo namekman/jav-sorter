@@ -3,6 +3,7 @@ import { Store } from '@tanstack/store'
 import * as csv from 'csv'
 import { compact, mergeWith, uniq, uniqBy } from 'lodash-es'
 import { actressProviders } from '../providers/repository'
+import { thumbsPath } from './config'
 import type { Actor } from '@/model/Actor'
 
 export const actressStore = new Store<Actor[]>([])
@@ -21,13 +22,17 @@ export const searchSelector = (query: string) => (actors: Actor[]) => {
   )
 }
 
-export const fuzzyActressSearch = (query: string, actors: Actor[]) =>
-  actors.filter(
+export const fuzzyActressSearch = (query: string, actors: Actor[]) => {
+  const needle = query.toLowerCase()
+  const includes = (value: string | undefined) =>
+    value?.toLowerCase().includes(needle) ?? false
+  return actors.filter(
     (actor) =>
-      actor.enName?.includes(query) ||
-      actor.jpName.includes(query) ||
-      actor.aliases?.some((alias) => alias.includes(query)),
+      includes(actor.enName) ||
+      includes(actor.jpName) ||
+      (actor.aliases?.some((alias) => includes(alias)) ?? false),
   )
+}
 
 export const searchActress = async (
   actor: Partial<Actor>,
@@ -88,10 +93,7 @@ export const saveActors = (actors: Actor[]) => {
     actor.thumbnail,
     actor.aliases?.join('|') ?? '',
   ])
-  fs.writeFileSync(
-    './jvThumbs.csv',
-    list.map((row) => row.join(',')).join('\n'),
-  )
+  fs.writeFileSync(thumbsPath, list.map((row) => row.join(',')).join('\n'))
 }
 
 export const syncRepository = (actor: Actor, actors: Actor[]) => {
@@ -114,7 +116,34 @@ export const syncRepository = (actor: Actor, actors: Actor[]) => {
   return related ?? actor
 }
 
-export const fetchActresses = (file: string = 'jvThumbs.csv') =>
+// Parsing 12k CSV rows on every scan task was pure overhead: cache the
+// parsed list and only re-read when the file changes on disk (which is
+// exactly what saveActors does after adding an actress). The cached
+// array is shared, matching syncRepository's in-place updates.
+let actressCache:
+  | { file: string; mtimeMs: number; actors: Promise<Actor[]> }
+  | undefined = undefined
+
+export const fetchActresses = (file: string = thumbsPath) => {
+  let mtimeMs = -1
+  try {
+    mtimeMs = fs.statSync(file).mtimeMs
+  } catch {
+    // Keep the previous behavior for a missing file.
+  }
+  if (
+    actressCache &&
+    actressCache.file === file &&
+    actressCache.mtimeMs === mtimeMs
+  ) {
+    return actressCache.actors
+  }
+  const actors = parseActresses(file)
+  actressCache = { file, mtimeMs, actors }
+  return actors
+}
+
+const parseActresses = (file: string) =>
   new Promise<Actor[]>((resolve) => {
     const actors: Actor[] = []
     const parser = fs

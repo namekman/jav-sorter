@@ -1,25 +1,22 @@
-
+import { closeChromePage, openChromePage } from '../../lib/chrome'
+import type { Page } from '../../lib/chrome'
 import type { Provider } from '../Provider'
-import type { Page } from 'rebrowser-puppeteer-core'
 import type { Metadata } from '@/model/Metadata'
-import { closePage, openPage } from '../../lib/puppeteer'
 
+// FD2 sits behind a Cloudflare challenge that Blood Browser cannot pass,
+// so this provider goes through a normally launched Chrome instead (see
+// lib/chrome). If no Chrome is available its calls fail and the scanner's
+// allSettled handling simply moves on to the other FC2 providers.
 export class FD2Provider implements Provider {
   name = 'fd2'
   domain = 'https://fd2ppv.cc'
 
   private async getContentMetadata(page: Page) {
-    let title: string
-    try {
-      title = await (page.isClosed()
-        ? ''
-        : page
-            .waitForSelector('h3')
-            .then(() => page.$eval('.work-brief', (el) => el.textContent)))
-    } catch (e) {
-      title = await page.$eval('.work-brief', (el) => el.textContent)
-    }
-    if ((await page.title()).includes('Page Not Found')) {
+    const title = await page
+      .waitForSelector('.work-brief', { timeout: 15000 })
+      .then(() => page.$eval('.work-brief', (el) => el.textContent.trim()))
+      .catch(() => undefined)
+    if (!title || (await page.title()).includes('Page Not Found')) {
       return
     }
     const id = ((parts) => parts[parts.length - 1])(
@@ -31,30 +28,37 @@ export class FD2Provider implements Provider {
         elements.splice(0, 2),
       )
       return chunks.map((chunk) => ({
-        header: chunk[0].textContent,
-        content: chunk[1].textContent,
+        header: chunk[0].textContent.trim(),
+        content: chunk[1].textContent.trim(),
       }))
     })
+    // The image section holds a plain newline-separated URL list, not
+    // <img> tags: the first is the cover, the rest are screenshots.
+    const images = await page
+      .$eval('.work-image-section', (el) => el.textContent)
+      .then((text) =>
+        text.split(/\s+/).filter((part) => part.startsWith('http')),
+      )
+      .catch(() => [] as string[])
     return {
       url: page.url(),
       type: 'fc2',
       id: `FC2PPV-${id}`,
       title,
-      genres: await page.$$eval('.work-tags a', (arr) =>
-        arr.map((el) => el.textContent),
-      ),
+      genres: await page
+        .$$eval('.work-tags a', (arr) => arr.map((el) => el.textContent))
+        .then((genres) => genres.map((genre) => genre.trim()).filter(Boolean)),
       runTime: rows
         .find(({ header }) => header === '収録時間')
-        ?.content?.split(':')
+        ?.content.split(':')
         .slice(0, -1)
         .reverse()
         .reduce((acc, curr, idx) => acc + +curr * 60 ** idx, 0),
       releaseDate: ((val) => (val ? new Date(val).getTime() : val))(
         rows.find(({ header }) => header === '配信日')?.content,
       ),
-      cover: await page.$eval('.work-image-section', (el) =>
-        el.textContent.trim(),
-      ),
+      cover: images[0],
+      screenshots: images.slice(1),
       maker: rows.find(({ header }) => header === 'メーカー')?.content,
       label: rows.find(({ header }) => header === '販売者')?.content,
       series: rows.find(({ header }) => header === '販売者')?.content,
@@ -67,14 +71,15 @@ export class FD2Provider implements Provider {
   }
 
   async getMetadata(url: string) {
-    const page = await openPage(url)
+    const page = await openChromePage(url)
     return await this.getContentMetadata(page).finally(() => {
-      closePage(page)
+      closeChromePage(page)
     })
   }
 
   async getCandidates(id: string) {
-    const result = id.match(/([0-9]+)(-[0-9])?$/)
+    // Scan ids can carry a trailing separator (e.g. "5030308_").
+    const result = id.match(/([0-9]+)(-[0-9])?_?$/)
     if (result) {
       const [, movieId, part] = result
       return { urls: [`${this.domain}/articles/${movieId}/`], part: -+part }

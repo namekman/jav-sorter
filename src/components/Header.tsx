@@ -37,7 +37,22 @@ export default function Header() {
           </button>
         </div>
 
-        <nav className="flex-1 p-4 overflow-y-auto"></nav>
+        <nav className="flex flex-1 flex-col gap-1 p-4 overflow-y-auto">
+          <Link
+            to="/"
+            onClick={() => setIsOpen(false)}
+            className="rounded-lg px-3 py-2 hover:bg-gray-800 transition-colors"
+          >
+            Sorter
+          </Link>
+          <Link
+            to="/settings"
+            onClick={() => setIsOpen(false)}
+            className="rounded-lg px-3 py-2 hover:bg-gray-800 transition-colors"
+          >
+            Settings
+          </Link>
+        </nav>
       </aside>
     </>
   )

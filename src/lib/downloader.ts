@@ -6,15 +6,33 @@ import type { Metadata } from '@/model/Metadata'
 
 sharp.cache(false)
 
-const writeImage = ({ url, filePath }: { url: string; filePath: string }) =>
-  axios
+// xximgs.cc (FD2's image host) answers hotlink requests with a small
+// placeholder image instead of an error, so downloads without the FD2
+// referer silently save the wrong picture.
+export const refererForImage = (url: string) => {
+  try {
+    const { hostname } = new URL(url)
+    if (hostname === 'xximgs.cc' || hostname.endsWith('.xximgs.cc')) {
+      return 'https://fd2ppv.cc/'
+    }
+  } catch {
+    // Not a URL we can inspect; send no referer.
+  }
+  return undefined
+}
+
+const writeImage = ({ url, filePath }: { url: string; filePath: string }) => {
+  const referer = refererForImage(url)
+  return axios
     .get(url, {
       responseType: 'stream',
+      ...(referer ? { headers: { Referer: referer } } : {}),
     })
     .then((response) => new Response(response.data).arrayBuffer())
     .then((buffer) => Buffer.from(buffer))
     .then((buffer) => sharp(buffer))
     .then((image) => image.toFormat('jpg').toFile(filePath))
+}
 
 export const downloadAssets = async ({
   metadata,

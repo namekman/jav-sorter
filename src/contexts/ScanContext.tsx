@@ -29,7 +29,15 @@ type ScanContextState = {
   queue: { type: 'sort' | 'scan'; path: string }[]
 }
 
-const socket = io()
+// In dev, the Vite plugin serves socket.io on the app origin. The
+// production server has no Vite, so it runs socket.io on its own port
+// (see src/server/socket-plugin.ts) and the client connects explicitly.
+const socketUrl =
+  import.meta.env.DEV || typeof window === 'undefined'
+    ? undefined
+    : `${window.location.protocol}//${window.location.hostname}:${import.meta.env.VITE_SOCKET_PORT ?? '3001'}`
+
+const socket = io(socketUrl)
 
 const ScanContext = createContext<ScanContextState>({
   scan: () => {},

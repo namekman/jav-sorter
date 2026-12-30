@@ -82,6 +82,9 @@ export const scanFile = async (filePath: string, actresses: Actor[]) => {
   const id = getId(filePath)
   const isFC2 = id.startsWith('FC2')
 
+  // Keep track of which provider produced each record: the metadata
+  // chooser displays it, and nothing downstream could recover it from
+  // the merged result.
   const candidates = compact(
     (
       await Promise.all(
@@ -95,12 +98,16 @@ export const scanFile = async (filePath: string, actresses: Actor[]) => {
                   .map((c) =>
                     p
                       .getMetadata(c)
-                      .then((m) => (list.part ? { ...m, part: list.part } : m)),
+                      .then((m) =>
+                        m && list.part ? { ...m, part: list.part } : m,
+                      ),
                   ),
-              ).then((result) =>
-                result
-                  .filter((s) => s.status === 'fulfilled')
-                  .map(({ value }) => value),
+              ).then((results) =>
+                results.flatMap((result) =>
+                  result.status === 'fulfilled' && result.value
+                    ? [{ sourceProvider: p.name, metadata: result.value }]
+                    : [],
+                ),
               ),
             ),
         ),
@@ -110,21 +117,23 @@ export const scanFile = async (filePath: string, actresses: Actor[]) => {
 
   const actressList = compact(
     uniqBy(
-      candidates.flatMap((c) => c.actors),
+      candidates.flatMap((c) => c.metadata.actors),
       'jpName',
     ),
   )
   const metadatas = await Promise.all(
-    candidates
-      .map((c, idx) =>
-        idx ? { ...c, actors: [] } : { ...c, actors: actressList },
-      )
-      .map(
-        async (metadata) =>
-          ({
-            metadata: await complementActresses(metadata, actresses),
-          }) as Media['metadatas'][number],
-      ),
+    candidates.map(
+      async ({ sourceProvider, metadata }, idx) =>
+        ({
+          sourceProvider,
+          metadata: await complementActresses(
+            idx
+              ? { ...metadata, actors: [] }
+              : { ...metadata, actors: actressList },
+            actresses,
+          ),
+        }) as Media['metadatas'][number],
+    ),
   )
   const scanResult = {
     path: filePath,
@@ -154,10 +163,19 @@ export const scanDirectory = (
 
 export const listDirectory = (dir: string) =>
   sortBy(
-    fs.readdirSync(dir, { withFileTypes: true }).map((file) => ({
-      name: file.name,
-      type: file.isDirectory() ? ('dir' as const) : ('file' as const),
-      path: path.join(file.parentPath, file.name),
-    })),
-    (f) => f.path.toLocaleLowerCase(),
-  ).filter((file) => extensions.includes(path.extname(file.name)))
+    fs
+      .readdirSync(dir, { withFileTypes: true })
+      .map((file) => ({
+        name: file.name,
+        type: file.isDirectory() ? ('dir' as const) : ('file' as const),
+        path: path.join(file.parentPath, file.name),
+      }))
+      // Folders are listed so the explorer can navigate into them;
+      // files stay limited to videos.
+      .filter(
+        (file) =>
+          file.type === 'dir' ||
+          extensions.includes(path.extname(file.name).toLowerCase()),
+      ),
+    [(f) => (f.type === 'dir' ? 0 : 1), (f) => f.path.toLocaleLowerCase()],
+  )

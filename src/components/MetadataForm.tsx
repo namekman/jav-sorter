@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { Plus, Trash } from 'lucide-react'
+import { Play, Plus, Trash } from 'lucide-react'
 import { Button } from './ui/button'
 import { ActressChooserDialog } from './ActressChooserDialog'
 import type { Media } from '@/model/Media'
@@ -43,6 +43,20 @@ export const MetadataForm = ({ media }: { media: Media }) => {
                 )}
               />
             </form.AppForm>
+            <Button
+              type="button"
+              variant="outline"
+              className="cursor-pointer"
+              onClick={() =>
+                window.open(
+                  `/watch?path=${encodeURIComponent(media.path)}`,
+                  '_blank',
+                  'noopener,noreferrer',
+                )
+              }
+            >
+              <Play /> Preview
+            </Button>
           </div>
           <div className="flex gap-2">
             <form.AppField name="id">

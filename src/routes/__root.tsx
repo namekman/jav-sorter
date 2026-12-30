@@ -52,8 +52,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body className="grid grid-rows-[76px_1fr] h-dvh">
-        <Header />
         <ScanContextProvider>
+          <Header />
           <div className="m-3">{children}</div>
         </ScanContextProvider>
         <Toaster position="top-center" />
