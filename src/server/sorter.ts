@@ -39,6 +39,6 @@ export const updateDraftFn = createServerFn({ method: 'POST' })
 
 export const sortFileFn = createServerFn({ method: 'POST' })
   .inputValidator((params: { media: Media; outDir: string }) => params)
-  .handler(async ({ data }) => {
+  .handler(({ data }) => {
     sortFile(data)
   })

@@ -37,9 +37,9 @@ import type { ViteDevServer } from 'vite'
 /**
  * Sends an event to a socket in a fail-safe manner.
  */
-const sendEvent = <S extends Socket>(
-  socket: S,
-  ...args: Parameters<S['emit']>
+const sendEvent = <TSock extends Socket>(
+  socket: TSock,
+  ...args: Parameters<TSock['emit']>
 ) => {
   try {
     socket.emit.call(socket, ...args)
@@ -49,9 +49,9 @@ const sendEvent = <S extends Socket>(
 /**
  * Broadcast an event to all opened socket in a fail-safe manner.
  */
-const broadcastEvent = <S extends Server>(
-  server: S,
-  ...args: Parameters<S['sockets']['emit']>
+const broadcastEvent = <TSock extends Server>(
+  server: TSock,
+  ...args: Parameters<TSock['sockets']['emit']>
 ) => {
   try {
     server.sockets.emit.call(server.sockets, ...args)

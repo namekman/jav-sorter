@@ -1,22 +1,23 @@
 import fs from 'node:fs'
 import { createServerOnlyFn } from '@tanstack/react-start'
-import { QueryTypes } from 'sequelize'
+import { DataTypes } from 'sequelize'
 import { TaskTable, sequelize } from './db'
 import type { WhereOptions } from 'sequelize'
 import type { Task } from './db'
 
-// Sequelize's sync({ alter: true }) does not add columns on SQLite, so
-// the customId column is migrated in by hand, once per process.
+// Sequelize's sync({ alter: true }) does not reliably add columns, so
+// the customId column is migrated in by hand, once per process. This
+// goes through the query interface so the same code works on SQLite,
+// MariaDB and the other supported dialects (raw PRAGMA would be
+// SQLite-only).
 let tasksTableReady: Promise<void> | undefined
 const ensureTasksTable = () => {
   tasksTableReady ??= (async () => {
     await TaskTable.sync()
-    const columns = await sequelize.query<{ name: string }>(
-      'PRAGMA table_info(tasks)',
-      { type: QueryTypes.SELECT },
-    )
-    if (!columns.some((column) => column.name === 'customId')) {
-      await sequelize.query('ALTER TABLE tasks ADD COLUMN customId CHAR(255)')
+    const queryInterface = sequelize.getQueryInterface()
+    const columns = await queryInterface.describeTable('tasks')
+    if (!('customId' in columns)) {
+      await queryInterface.addColumn('tasks', 'customId', DataTypes.CHAR)
     }
   })()
   return tasksTableReady
