@@ -20,7 +20,7 @@ It scans video files in a source directory, fetches metadata from multiple provi
 - Per-field source priorities: for each metadata field, an ordered provider list configured in Settings decides which source wins over the default merge.
 - A per-scan metadata chooser compares every provider's candidate (labeled with its source) and can apply fields from different sources independently.
 - Manual search by product code, both standalone (lookup without a file) and per scan (re-search a file under a typed code instead of the file-name-derived one).
-- Browser-based scraping through Blood Browser; the shared browser is shut down after a few minutes idle to save memory.
+- Browser-based scraping through Blood Browser (see Prerequisites); the separate Chrome used for FD2 is shut down after a few minutes idle to save memory.
 
 ### Actress database
 
@@ -51,7 +51,8 @@ It scans video files in a source directory, fetches metadata from multiple provi
 ## Prerequisites
 
 - Node 22
-- Google Chrome (used by Blood Browser for scraping, and launched normally for FD2)
+- Blood Browser, running as a separate process: most providers are scraped through it. It is its own browser binary — not Chrome and no Chromium — and the app talks to it over CDP. Start it before the app, for example with `blood-browser serve --cdp --port 9222` (Linux/macOS) or `docker run --rm -p 127.0.0.1:9222:9222 ghcr.io/context-dot-dev/blood-browser`. The app connects to `http://127.0.0.1:9222` by default; set `BLOOD_BROWSER_CDP_URL` (and `BLOOD_BROWSER_TOKEN` if needed) to point elsewhere. In the Docker image below, Blood Browser is started automatically alongside the app.
+- Only for the FD2 provider: a normally installed Chrome or Edge on the machine running the app. FD2 sits behind a Cloudflare challenge that no automated browser passes, so the app launches your real browser (a visible window) and connects to it; the executable is auto-detected per platform, or set `CHROME_EXECUTABLE_PATH`. Without one, only FD2 lookups fail — everything else works. This also means FD2 is unavailable inside Docker unless you provide a browser in the image.
 
 ## Running
 
