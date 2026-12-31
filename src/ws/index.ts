@@ -21,6 +21,7 @@ import {
   recordFailure as recordFailureRecord,
   removeFailure as removeFailureRecord,
 } from '../lib/failure-repository'
+import { queueLog } from '../lib/queue-log'
 import { fetchActresses } from '../lib/actress-store'
 import { sortFile } from '../lib/sort'
 import { getConfig } from '../lib/config'
@@ -127,7 +128,11 @@ const executor = (
           }
         })()
         if (isDirectory) {
-          for (const file of listVideoFiles(task.path)) {
+          const files = listVideoFiles(task.path)
+          queueLog(
+            `[scan] expanding folder ${task.path} into ${files.length} scan tasks`,
+          )
+          for (const file of files) {
             await saveTask({ type: 'scan', path: file })
           }
           getAllTasks().then((tasks) => broadcastEvent(io, 'queue', tasks))
@@ -142,36 +147,100 @@ const executor = (
     }
   }
 
-  const execute = (task: Task) => {
-    currentTask = task
-    return worker(task)
-      .then((result) => {
-        switch (task.type) {
-          case 'scan':
-            if (result) {
-              broadcastEvent(io, 'new-scan', result)
-            }
-            break
-          case 'sort':
-            // Only a successful sort (a destination) removes the scan;
-            // failures surface through the error event instead.
-            if (result) {
-              broadcastEvent(io, 'scan-removed', task.path)
-            }
-            break
-        }
-      })
-      .finally(() => destroyTask(task.path))
-      .finally(() =>
-        getAllTasks().then((tasks) => broadcastEvent(io, 'queue', tasks)),
+  const stallMs = Number(process.env.QUEUE_STALL_MS ?? 5 * 60 * 1000)
+  let taskStartedAt = 0
+  let lastStallLogAt = 0
+
+  // Stall watchdog: a task that never finishes (hung provider, dead
+  // browser connection, ...) would otherwise block the queue forever
+  // without a trace. Log it, repeatedly while it lasts, so the stuck
+  // file can be found in queue-debug.log.
+  const watchdog = setInterval(() => {
+    if (!currentTask || !taskStartedAt) {
+      return
+    }
+    const elapsed = Date.now() - taskStartedAt
+    if (elapsed > stallMs && Date.now() - lastStallLogAt > 60 * 1000) {
+      lastStallLogAt = Date.now()
+      queueLog(
+        `[${type}] STALL: ${currentTask.path} has been running for ${Math.round(elapsed / 1000)}s (threshold ${Math.round(stallMs / 1000)}s); the queue is blocked behind it`,
       )
-      .finally(() => (currentTask = undefined))
+    }
+  }, 10 * 1000)
+  watchdog.unref()
+
+  const execute = async (task: Task) => {
+    currentTask = task
+    taskStartedAt = Date.now()
+    lastStallLogAt = 0
+    queueLog(
+      `[${type}] begin ${task.path}${task.customId ? ` (custom id ${task.customId})` : ''}`,
+    )
+    try {
+      const result = await worker(task)
+      switch (task.type) {
+        case 'scan':
+          if (result) {
+            broadcastEvent(io, 'new-scan', result)
+          }
+          break
+        case 'sort':
+          // Only a successful sort (a destination) removes the scan;
+          // failures surface through the error event instead.
+          if (result) {
+            broadcastEvent(io, 'scan-removed', task.path)
+          }
+          break
+      }
+      queueLog(`[${type}] done ${task.path} in ${Date.now() - taskStartedAt}ms`)
+    } catch (error) {
+      // The worker catches most errors itself; anything escaping to
+      // here must still not kill the executor loop.
+      queueLog(
+        `[${type}] FAILED ${task.path}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+      broadcastError(io, task, error, recordFailure)
+    } finally {
+      await destroyTask(task.path).catch((error) =>
+        queueLog(
+          `[${type}] could not remove finished task ${task.path}: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      )
+      getAllTasks()
+        .then((tasks) => broadcastEvent(io, 'queue', tasks))
+        .catch(() => {})
+      currentTask = undefined
+      taskStartedAt = 0
+    }
   }
 
+  let running = false
   const start = async () => {
-    const task = await getFirstTask(type)
-    if (task && !currentTask) {
-      execute(task.get()).then(() => start())
+    if (running) {
+      return
+    }
+    running = true
+    try {
+      for (;;) {
+        const task = await getFirstTask(type)
+        if (!task) {
+          break
+        }
+        await execute(task.get())
+      }
+    } catch (error) {
+      // A dead loop with thousands of tasks still queued looks exactly
+      // like "the queue stopped until restart". Log it and retry on a
+      // timer so transient database problems heal themselves.
+      queueLog(
+        `[${type}] executor loop error: ${error instanceof Error ? error.message : String(error)}; retrying in 5s`,
+      )
+      const timer = setTimeout(() => {
+        void start()
+      }, 5000)
+      timer.unref()
+    } finally {
+      running = false
     }
   }
 
@@ -208,6 +277,11 @@ export const configureSocketIO = (io: Server) => {
 
   scanExecutor.start()
   sortExecutor.start()
+  getAllTasks()
+    .then((tasks) =>
+      queueLog(`queue ready: ${tasks.length} task(s) pending at startup`),
+    )
+    .catch(() => {})
 
   const addTask = (task: Task) => {
     saveTask(task).then(() => {

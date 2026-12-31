@@ -12,5 +12,6 @@ count.txt
 .output
 .vinxi
 todos.json
+queue-debug.log
 config
 !config/jvThumbs.csv

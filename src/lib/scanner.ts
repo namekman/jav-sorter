@@ -5,6 +5,7 @@ import { fc2Providers, providers } from '../providers/repository'
 import { searchActress } from './actress-store'
 import { getConfig } from './config'
 import { recordProviderResult } from './provider-stats'
+import { queueLog } from './queue-log'
 import { saveScan } from './scan-repository'
 import type { Media } from '../model/Media'
 import type { Metadata } from '../model/Metadata'
@@ -170,18 +171,28 @@ export const fetchMetadatas = async (id: string) => {
             ? [{ sourceProvider: p.name, metadata: result.value }]
             : [],
         )
+        const ms = Date.now() - started
+        if (ms > 60_000) {
+          queueLog(
+            `[provider] ${p.name} slow for ${id}: ${ms}ms, ${found.length} result(s)`,
+          )
+        }
         void recordProviderResult({
           name: p.name,
           ok: true,
-          ms: Date.now() - started,
+          ms,
           results: found.length,
         })
         return found
       } catch (error) {
+        const ms = Date.now() - started
+        queueLog(
+          `[provider] ${p.name} failed for ${id} after ${ms}ms: ${error instanceof Error ? error.message : String(error)}`,
+        )
         void recordProviderResult({
           name: p.name,
           ok: false,
-          ms: Date.now() - started,
+          ms,
           results: 0,
           error: error instanceof Error ? error.message : String(error),
         })
