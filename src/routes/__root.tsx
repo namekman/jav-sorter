@@ -58,7 +58,21 @@ function RootDocument({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        {/* The SSR body can stream in before the stylesheet arrives,
+            which paints the unstyled UI for a while. Keep the page
+            hidden until the stylesheet has loaded; the inline script
+            below lifts the gate, with a timeout fallback so a failed
+            stylesheet can never leave a blank page. */}
+        <style>{`html:not(.styles-ready) body { visibility: hidden; }`}</style>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){var d=document.documentElement;function ready(){d.classList.add('styles-ready')}function isStylesheet(e){return e.target&&e.target.tagName==='LINK'&&e.target.rel==='stylesheet'}document.addEventListener('load',function(e){if(isStylesheet(e)){ready()}},true);document.addEventListener('error',function(e){if(isStylesheet(e)){ready()}},true);window.addEventListener('load',ready);setTimeout(ready,2500);})();`,
+          }}
+        />
         <HeadContent />
+        <noscript>
+          <style>{`html:not(.styles-ready) body { visibility: visible; }`}</style>
+        </noscript>
       </head>
       <body className="grid h-dvh grid-rows-[76px_1fr] bg-background text-foreground">
         <ThemeProvider>
