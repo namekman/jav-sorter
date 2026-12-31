@@ -1,22 +1,38 @@
-import type { ViteDevServer } from 'vite'
-import { Server, Socket } from 'socket.io'
+import fs from 'node:fs'
+import nodePath from 'node:path'
+import { Server } from 'socket.io'
 import {
   getAllScans,
   getScan,
   removeScan,
   updateScan,
 } from '../lib/scan-repository'
-import { scanFile } from '../lib/scanner'
+import { listVideoFiles, scanFile } from '../lib/scanner'
+import { moveFile } from '../lib/move-file'
+import {
+  getSortRecord,
+  listSorts,
+  recordSort,
+  removeSortRecord,
+} from '../lib/sort-repository'
+import {
+  clearFailures as clearFailureRecords,
+  listFailures,
+  recordFailure as recordFailureRecord,
+  removeFailure as removeFailureRecord,
+} from '../lib/failure-repository'
 import { fetchActresses } from '../lib/actress-store'
 import { sortFile } from '../lib/sort'
 import { getConfig } from '../lib/config'
-import type { Task } from '../lib/db'
 import {
   destroyTask,
   getAllTasks,
   getFirstTask,
   saveTask,
 } from '../lib/task-repository'
+import type { Socket } from 'socket.io'
+import type { Task } from '../lib/db'
+import type { ViteDevServer } from 'vite'
 
 /**
  * Sends an event to a socket in a fail-safe manner.
@@ -42,14 +58,41 @@ const broadcastEvent = <S extends Server>(
   } catch {}
 }
 
-const executor = (io: Server, type: Task['type']) => {
+const broadcastSortHistory = (io: Server) => {
+  listSorts()
+    .then((history) => broadcastEvent(io, 'sort-history', history))
+    .catch(() => {})
+}
+
+export type TaskFailure = { task: Task; message: string; at: number }
+
+const broadcastError = (
+  io: Server,
+  task: Task,
+  error: unknown,
+  record?: (failure: TaskFailure) => void,
+) => {
+  const failure: TaskFailure = {
+    task: { type: task.type, path: task.path, customId: task.customId },
+    message: error instanceof Error ? error.message : String(error),
+    at: Date.now(),
+  }
+  record?.(failure)
+  broadcastEvent(io, 'error', failure)
+}
+
+const executor = (
+  io: Server,
+  type: Task['type'],
+  recordFailure: (failure: TaskFailure) => void,
+) => {
   let currentTask: Task | undefined
 
   const worker = async (task: Task) => {
     switch (task.type) {
       case 'sort': {
         const scan = await getScan(task.path).catch((error) =>
-          broadcastEvent(io, 'error', { error, task }),
+          broadcastError(io, task, error, recordFailure),
         )
         if (scan) {
           const config = getConfig()
@@ -57,16 +100,45 @@ const executor = (io: Server, type: Task['type']) => {
             scan.currentMetadata.type === 'fc2'
               ? config.fc2TargetDir
               : config.targetDir
-          return await sortFile({ media: scan, outDir }).catch((error) =>
-            broadcastEvent(io, 'error', { error, task }),
+          const dest = await sortFile({ media: scan, outDir }).catch(
+            (error) => {
+              broadcastError(io, task, error, recordFailure)
+              return undefined
+            },
           )
+          if (dest) {
+            await recordSort({ path: task.path, dest, at: Date.now() }).catch(
+              () => {},
+            )
+            broadcastSortHistory(io)
+          }
+          return dest
         }
         return
       }
-      case 'scan':
-        return await scanFile(task.path, await fetchActresses()).catch(
-          (error) => broadcastEvent(io, 'error', { error, task }),
-        )
+      case 'scan': {
+        // A directory scans as a batch: expand it into one scan task
+        // per video file it contains, recursively.
+        const isDirectory = (() => {
+          try {
+            return fs.statSync(task.path).isDirectory()
+          } catch {
+            return false
+          }
+        })()
+        if (isDirectory) {
+          for (const file of listVideoFiles(task.path)) {
+            await saveTask({ type: 'scan', path: file })
+          }
+          getAllTasks().then((tasks) => broadcastEvent(io, 'queue', tasks))
+          return
+        }
+        return await scanFile(
+          task.path,
+          await fetchActresses(),
+          task.customId,
+        ).catch((error) => broadcastError(io, task, error, recordFailure))
+      }
     }
   }
 
@@ -81,7 +153,11 @@ const executor = (io: Server, type: Task['type']) => {
             }
             break
           case 'sort':
-            broadcastEvent(io, 'scan-removed', task.path)
+            // Only a successful sort (a destination) removes the scan;
+            // failures surface through the error event instead.
+            if (result) {
+              broadcastEvent(io, 'scan-removed', task.path)
+            }
             break
         }
       })
@@ -103,8 +179,32 @@ const executor = (io: Server, type: Task['type']) => {
 }
 
 export const configureSocketIO = (io: Server) => {
-  const scanExecutor = executor(io, 'scan')
-  const sortExecutor = executor(io, 'sort')
+  // Failures persist in SQLite so the queue view still shows them
+  // after a server restart; clients receive the whole list on change.
+  const broadcastFailures = () => {
+    listFailures()
+      .then((failures) => broadcastEvent(io, 'failures', failures))
+      .catch(() => {})
+  }
+  const recordFailure = (failure: TaskFailure) => {
+    recordFailureRecord({
+      path: failure.task.path,
+      type: failure.task.type,
+      customId: failure.task.customId,
+      message: failure.message,
+      at: failure.at,
+    })
+      .then(broadcastFailures)
+      .catch(() => {})
+  }
+  const removeFailure = (match: { path: string; type: string; at: number }) => {
+    removeFailureRecord(match)
+      .then(broadcastFailures)
+      .catch(() => {})
+  }
+
+  const scanExecutor = executor(io, 'scan', recordFailure)
+  const sortExecutor = executor(io, 'sort', recordFailure)
 
   scanExecutor.start()
   sortExecutor.start()
@@ -123,16 +223,36 @@ export const configureSocketIO = (io: Server) => {
     getAllTasks().then((tasks) => broadcastEvent(io, 'queue', tasks))
   }
   io.on('connection', (socket) => {
-    getAllScans()
-      .then((scans) => {
-        sendEvent(socket, 'scans', scans)
+    // The client socket connects before React registers its listeners,
+    // so the initial state is (re)sent whenever the client asks for it.
+    const sendState = () => {
+      getAllScans()
+        .then((scans) => {
+          sendEvent(socket, 'scans', scans)
+        })
+        .catch()
+      getAllTasks().then((tasks) => {
+        sendEvent(socket, 'queue', tasks)
       })
-      .catch()
-    getAllTasks().then((tasks) => {
-      sendEvent(socket, 'queue', tasks)
-    })
-    socket.on('scan', (path: string) => {
-      addTask({ type: 'scan', path })
+      listSorts()
+        .then((history) => sendEvent(socket, 'sort-history', history))
+        .catch(() => {})
+      listFailures()
+        .then((failures) => sendEvent(socket, 'failures', failures))
+        .catch(() => {})
+    }
+    sendState()
+    socket.on('sync', sendState)
+    socket.on('scan', (payload: string | { path: string; id?: string }) => {
+      const task: Task =
+        typeof payload === 'string'
+          ? { type: 'scan', path: payload }
+          : {
+              type: 'scan',
+              path: payload.path,
+              customId: payload.id?.trim() || undefined,
+            }
+      addTask(task)
     })
     socket.on('sort', (path: string) => {
       addTask({ type: 'sort', path })
@@ -141,8 +261,61 @@ export const configureSocketIO = (io: Server) => {
       removeScan(path)
       broadcastEvent(io, 'scan-removed', path)
     })
+    socket.on(
+      'dismiss-failure',
+      (match: { path: string; type: string; at: number }) => {
+        removeFailure(match)
+      },
+    )
+    socket.on('clear-failures', () => {
+      clearFailureRecords()
+        .then(broadcastFailures)
+        .catch(() => {})
+    })
+    socket.on('retry-failure', (failure: TaskFailure) => {
+      removeFailure({
+        path: failure.task.path,
+        type: failure.task.type,
+        at: failure.at,
+      })
+      addTask({
+        type: failure.task.type,
+        path: failure.task.path,
+        customId: failure.task.customId,
+      })
+    })
     socket.on('update', (params: Parameters<typeof updateScan>[0]) => {
       updateScan(params)
+    })
+    socket.on('undo-sort', async (originalPath: string) => {
+      const task: Task = { type: 'sort', path: originalPath }
+      try {
+        const record = await getSortRecord(originalPath)
+        if (!record) {
+          throw new Error('No sort record found for this file')
+        }
+        fs.mkdirSync(nodePath.dirname(originalPath), { recursive: true })
+        await moveFile(record.dest, originalPath)
+        await removeSortRecord(originalPath)
+        broadcastSortHistory(io)
+        const result = await scanFile(
+          originalPath,
+          await fetchActresses(),
+        ).catch((error) => {
+          broadcastError(
+            io,
+            { type: 'scan', path: originalPath },
+            error,
+            recordFailure,
+          )
+          return undefined
+        })
+        if (result) {
+          broadcastEvent(io, 'new-scan', result)
+        }
+      } catch (error) {
+        broadcastError(io, task, error, recordFailure)
+      }
     })
   })
 }

@@ -1,23 +1,29 @@
-import type { ScanResult } from '@/lib/scanner'
-import type { Metadata } from '@/model/Metadata'
-import type { Task } from '@/ws'
 import { findIndex, sortBy } from 'lodash-es'
 import {
   createContext,
-  type PropsWithChildren,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
   useState,
-  useCallback,
 } from 'react'
 import io from 'socket.io-client'
 import { toast } from 'sonner'
+import type { PropsWithChildren } from 'react'
+import type { Task } from '@/ws'
+import type { Metadata } from '@/model/Metadata'
+import type { ScanResult } from '@/lib/scanner'
 
 type Status = { inProgress: boolean; type: 'sort' | 'scan'; key: string }
 
+export type TaskFailure = {
+  task: Task
+  message: string
+  at: number
+}
+
 type ScanContextState = {
-  scan: (path: string) => void
+  scan: (path: string, id?: string) => void
   update: (data: {
     path: string
     currentMetadata: Metadata
@@ -27,6 +33,12 @@ type ScanContextState = {
   remove: (path: string) => void
   scans: ScanResult[]
   queue: { type: 'sort' | 'scan'; path: string }[]
+  failures: TaskFailure[]
+  retryFailure: (failure: TaskFailure) => void
+  dismissFailure: (failure: TaskFailure) => void
+  clearFailures: () => void
+  sorted: { path: string; dest: string; at: number }[]
+  undoSort: (path: string) => void
 }
 
 // In dev, the Vite plugin serves socket.io on the app origin. The
@@ -46,6 +58,12 @@ const ScanContext = createContext<ScanContextState>({
   remove: () => {},
   scans: [],
   queue: [],
+  failures: [],
+  retryFailure: () => {},
+  dismissFailure: () => {},
+  clearFailures: () => {},
+  sorted: [],
+  undoSort: () => {},
 })
 
 export const useScanContext = () => useContext(ScanContext)
@@ -58,6 +76,10 @@ export const ScanContextProvider = ({ children }: PropsWithChildren) => {
   const [queue, setQueue] = useState<{ type: 'sort' | 'scan'; path: string }[]>(
     [],
   )
+  const [failures, setFailures] = useState<TaskFailure[]>([])
+  const [sorted, setSorted] = useState<
+    { path: string; dest: string; at: number }[]
+  >([])
   useEffect(() => {
     socket.on('scans', (scans) => {
       setData(scans)
@@ -75,11 +97,28 @@ export const ScanContextProvider = ({ children }: PropsWithChildren) => {
     socket.on('queue', (queue: { type: 'sort' | 'scan'; path: string }[]) => {
       setQueue(queue)
     })
-    socket.on('error', (error: { task: Task; error: Error }) => {
+    socket.on('error', (failure: TaskFailure) => {
       toast.error(
-        `${error.task.type}:${error.task.path} Failed (${error.error.message})`,
+        `${failure.task.type} failed: ${failure.task.path} (${failure.message})`,
       )
     })
+    // The server keeps the failure list so it survives page reloads.
+    socket.on('failures', (list: TaskFailure[]) => {
+      setFailures(list)
+    })
+    socket.on(
+      'sort-history',
+      (history: { path: string; dest: string; at: number }[]) => {
+        setSorted(history)
+      },
+    )
+    // The socket may have connected (and been sent the initial state)
+    // before these listeners were registered; ask for a fresh copy on
+    // mount and on every reconnect.
+    socket.on('connect', () => socket.emit('sync'))
+    if (socket.connected) {
+      socket.emit('sync')
+    }
   }, [])
 
   const sendEvent = useCallback(
@@ -98,7 +137,10 @@ export const ScanContextProvider = ({ children }: PropsWithChildren) => {
     () => ({
       scans: data,
       queue: [...queue, ...tmpQueue],
-      scan: (path) => sendEvent({ type: 'scan', path }),
+      scan: (path, id) =>
+        id
+          ? socket.emit('scan', { path, id })
+          : sendEvent({ type: 'scan', path }),
       sort: (path) => sendEvent({ type: 'sort', path }),
       update: (params) => {
         const idx = findIndex(data, (d) => d.path === params.path)
@@ -117,8 +159,27 @@ export const ScanContextProvider = ({ children }: PropsWithChildren) => {
         }
       },
       remove: (path) => socket.emit('removed', path),
+      failures,
+      retryFailure: (failure) => {
+        setFailures((current) => current.filter((f) => f !== failure))
+        socket.emit('retry-failure', failure)
+      },
+      dismissFailure: (failure) => {
+        setFailures((current) => current.filter((f) => f !== failure))
+        socket.emit('dismiss-failure', {
+          path: failure.task.path,
+          type: failure.task.type,
+          at: failure.at,
+        })
+      },
+      clearFailures: () => {
+        setFailures([])
+        socket.emit('clear-failures')
+      },
+      sorted,
+      undoSort: (path) => socket.emit('undo-sort', path),
     }),
-    [queue, data, sendEvent],
+    [queue, data, sendEvent, failures, sorted],
   )
 
   return <ScanContext.Provider value={value}>{children}</ScanContext.Provider>

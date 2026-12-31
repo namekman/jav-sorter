@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { ArrowUp, Folder, FolderOpen, Home } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Config } from '@/model/Config'
+import { providerNames } from '@/lib/bulk'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -26,6 +27,7 @@ import {
   updateConfigFn,
 } from '@/server/config'
 import { listFiles } from '@/server/sorter'
+import { getProviderStatsFn } from '@/server/provider-stats'
 
 const getConfigQuery = queryOptions({
   queryKey: ['config'],
@@ -78,7 +80,7 @@ const DirectoryBrowser = ({
           <FolderOpen /> Browse
         </Button>
       </DialogTrigger>
-      <DialogContent className="min-w-xl">
+      <DialogContent className="sm:min-w-xl">
         <DialogHeader>
           <DialogTitle>Choose a directory</DialogTitle>
         </DialogHeader>
@@ -158,11 +160,46 @@ const directoryFields: {
   },
 ]
 
+const priorityFields: { key: string; label: string }[] = [
+  { key: 'title', label: 'Title' },
+  { key: 'actors', label: 'Actors' },
+  { key: 'cover', label: 'Cover' },
+  { key: 'series', label: 'Series' },
+  { key: 'maker', label: 'Maker' },
+  { key: 'label', label: 'Label' },
+  { key: 'director', label: 'Director' },
+  { key: 'releaseDate', label: 'Release date' },
+  { key: 'runTime', label: 'Runtime' },
+  { key: 'genres', label: 'Genres' },
+  { key: 'rating', label: 'Rating' },
+  { key: 'votes', label: 'Votes' },
+  { key: 'description', label: 'Description' },
+  { key: 'screenshots', label: 'Screenshots' },
+  { key: 'trailer', label: 'Trailer' },
+  { key: 'contentId', label: 'Content Id' },
+]
+
 function Settings() {
   const { config } = Route.useLoaderData()
   const queryClient = useQueryClient()
   const [dirs, setDirs] = useState<Config>(config)
   const [savingDirs, setSavingDirs] = useState(false)
+  const [priorityText, setPriorityText] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      Object.entries(config.fieldPriorities ?? {}).map(([field, names]) => [
+        field,
+        (names ?? []).join(', '),
+      ]),
+    ),
+  )
+
+  const [disabledProviders, setDisabledProviders] = useState<string[]>(
+    config.disabledProviders ?? [],
+  )
+  const { data: providerStats } = useQuery({
+    queryKey: ['provider-stats'],
+    queryFn: () => getProviderStatsFn(),
+  })
 
   const { data: csvData, isLoading: csvLoading } = useQuery({
     queryKey: ['thumbs-csv'],
@@ -179,7 +216,23 @@ function Settings() {
   const saveDirs = async () => {
     setSavingDirs(true)
     try {
-      await updateConfigFn({ data: dirs })
+      const fieldPriorities = Object.fromEntries(
+        Object.entries(priorityText)
+          .map(
+            ([field, text]) =>
+              [
+                field,
+                text
+                  .split(',')
+                  .map((name) => name.trim())
+                  .filter(Boolean),
+              ] as const,
+          )
+          .filter(([, names]) => names.length),
+      )
+      await updateConfigFn({
+        data: { ...dirs, fieldPriorities, disabledProviders },
+      })
       await queryClient.invalidateQueries({ queryKey: ['config'] })
       toast.success('Directories saved')
     } catch (error) {
@@ -256,11 +309,113 @@ function Settings() {
 
       <section className="flex flex-col gap-4">
         <div>
+          <h2 className="text-lg font-semibold">Metadata source priorities</h2>
+          <p className="text-sm text-muted-foreground">
+            For each field, an ordered comma-separated list of providers (e.g.{' '}
+            <code>dmm-ja, mgs-ja</code>). When a file is scanned, the field
+            takes its value from the first listed provider that produced one.
+            Leave empty to keep the default merge. Saved together with the
+            directories above.
+          </p>
+        </div>
+        <datalist id="provider-names">
+          {providerNames.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {priorityFields.map(({ key, label }) => (
+            <div key={key} className="grid gap-1">
+              <Label htmlFor={`priority-${key}`}>{label}</Label>
+              <Input
+                id={`priority-${key}`}
+                list="provider-names"
+                placeholder="default merge"
+                value={priorityText[key] ?? ''}
+                onChange={(e) =>
+                  setPriorityText((current) => ({
+                    ...current,
+                    [key]: e.target.value,
+                  }))
+                }
+              />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div>
+          <h2 className="text-lg font-semibold">Provider health</h2>
+          <p className="text-sm text-muted-foreground">
+            Lookup outcomes recorded during scans. Uncheck a provider to stop
+            scans from waiting on it (saved with the directories above). A
+            provider that errors no longer fails the whole scan; it is counted
+            here instead.
+          </p>
+        </div>
+        <div className="overflow-x-auto rounded-md border">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b text-left">
+                <th className="px-3 py-2">Enabled</th>
+                <th className="px-3 py-2">Provider</th>
+                <th className="px-3 py-2">Success</th>
+                <th className="px-3 py-2">Avg time</th>
+                <th className="px-3 py-2">Results</th>
+                <th className="px-3 py-2">Last error</th>
+              </tr>
+            </thead>
+            <tbody>
+              {providerNames.map((name) => {
+                const stat = providerStats?.find((s) => s.name === name)
+                return (
+                  <tr key={name} className="border-b last:border-0">
+                    <td className="px-3 py-2">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4"
+                        checked={!disabledProviders.includes(name)}
+                        onChange={(e) =>
+                          setDisabledProviders((current) =>
+                            e.target.checked
+                              ? current.filter((n) => n !== name)
+                              : [...current, name],
+                          )
+                        }
+                      />
+                    </td>
+                    <td className="px-3 py-2 font-medium">{name}</td>
+                    <td className="px-3 py-2">
+                      {stat
+                        ? `${stat.successRate}% (${stat.successes}/${stat.successes + stat.failures})`
+                        : '—'}
+                    </td>
+                    <td className="px-3 py-2">
+                      {stat ? `${stat.avgMs} ms` : '—'}
+                    </td>
+                    <td className="px-3 py-2">{stat?.totalResults ?? '—'}</td>
+                    <td
+                      className="max-w-56 truncate px-3 py-2 text-xs text-muted-foreground"
+                      title={stat?.lastError}
+                    >
+                      {stat?.lastError ?? ''}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div>
           <h2 className="text-lg font-semibold">Actress database</h2>
           <p className="text-sm text-muted-foreground">
-            Raw editor for <code>config/jvThumbs.csv</code> (enName, family name, given
-            name, jpName, thumbnail, aliases). Saving is refused if the content
-            is not valid CSV with at least 5 columns per row.
+            Raw editor for <code>config/jvThumbs.csv</code> (enName, family
+            name, given name, jpName, thumbnail, aliases). Saving is refused if
+            the content is not valid CSV with at least 5 columns per row.
           </p>
         </div>
         {csvLoading || csvContent === undefined ? (

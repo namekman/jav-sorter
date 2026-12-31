@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 
 import { useState } from 'react'
 import { Menu, X } from 'lucide-react'
+import { ThemeToggle } from './ThemeToggle'
 
 export default function Header() {
   const [isOpen, setIsOpen] = useState(false)
@@ -17,8 +18,11 @@ export default function Header() {
           <Menu size={24} />
         </button>
         <h1 className="ml-4 text-xl font-semibold">
-          <Link to="/sort">JAV Sorter</Link>
+          <Link to="/">JAV Sorter</Link>
         </h1>
+        <div className="ml-auto relative">
+          <ThemeToggle />
+        </div>
       </header>
 
       <aside
@@ -44,6 +48,27 @@ export default function Header() {
             className="rounded-lg px-3 py-2 hover:bg-gray-800 transition-colors"
           >
             Sorter
+          </Link>
+          <Link
+            to="/library"
+            onClick={() => setIsOpen(false)}
+            className="rounded-lg px-3 py-2 hover:bg-gray-800 transition-colors"
+          >
+            Sorted library
+          </Link>
+          <Link
+            to="/queue"
+            onClick={() => setIsOpen(false)}
+            className="rounded-lg px-3 py-2 hover:bg-gray-800 transition-colors"
+          >
+            Queue & history
+          </Link>
+          <Link
+            to="/health"
+            onClick={() => setIsOpen(false)}
+            className="rounded-lg px-3 py-2 hover:bg-gray-800 transition-colors"
+          >
+            Library health
           </Link>
           <Link
             to="/settings"

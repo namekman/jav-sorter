@@ -17,12 +17,11 @@ export const sortFile = async (params: { media: Media; outDir: string }) => {
   })
   serializeToXml({ metadata: params.media.currentMetadata, outDir: dir })
 
-  await moveFile(
-    params.media.path,
-    path.join(
-      dir,
-      `${params.media.currentMetadata.id!}${params.media.currentMetadata.part ? `-pt${params.media.currentMetadata.part}` : ''}${path.extname(params.media.path)}`,
-    ),
+  const dest = path.join(
+    dir,
+    `${params.media.currentMetadata.id!}${params.media.currentMetadata.part ? `-pt${params.media.currentMetadata.part}` : ''}${path.extname(params.media.path)}`,
   )
+  await moveFile(params.media.path, dest)
   removeScan(params.media.path)
+  return dest
 }

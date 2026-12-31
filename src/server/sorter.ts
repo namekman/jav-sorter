@@ -1,8 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
+import type { Media } from '@/model/Media'
 import { fetchActresses } from '@/lib/actress-store'
 import { getAllScans, removeScan, updateScan } from '@/lib/scan-repository'
 import * as scanner from '@/lib/scanner'
-import { Media } from '@/model/Media'
 import { sortFile } from '@/lib/sort'
 
 export const listScans = createServerFn({ method: 'GET' }).handler(getAllScans)

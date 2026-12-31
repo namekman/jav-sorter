@@ -1,11 +1,19 @@
 import {
   HeadContent,
+  Link,
   Scripts,
   createRootRouteWithContext,
 } from '@tanstack/react-router'
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
 
+import {
+  Film,
+  HeartPulse,
+  LayoutGrid,
+  ListChecks,
+  Settings,
+} from 'lucide-react'
 import Header from '../components/Header'
 
 import TanStackQueryDevtools from '../integrations/tanstack-query/devtools'
@@ -14,6 +22,7 @@ import appCss from '../styles.css?url'
 import type { QueryClient } from '@tanstack/react-query'
 
 import { Toaster } from '@/components/ui/sonner'
+import { ThemeProvider } from '@/components/theme-provider'
 import { ScanContextProvider } from '@/contexts/ScanContext'
 
 interface MyRouterContext {
@@ -47,28 +56,89 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
-      <body className="grid grid-rows-[76px_1fr] h-dvh">
-        <ScanContextProvider>
-          <Header />
-          <div className="m-3">{children}</div>
-        </ScanContextProvider>
+      <body className="grid h-dvh grid-rows-[76px_1fr] bg-background text-foreground">
+        <ThemeProvider>
+          <ScanContextProvider>
+            <Header />
+            <div className="m-3 min-h-0 pb-14 lg:pb-0">{children}</div>
+            <nav className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t bg-background lg:hidden">
+              <Link
+                to="/"
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 text-xs"
+                activeProps={{
+                  className:
+                    'flex flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-primary',
+                }}
+              >
+                <Film className="h-5 w-5" />
+                Library
+              </Link>
+              <Link
+                to="/library"
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 text-xs"
+                activeProps={{
+                  className:
+                    'flex flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-primary',
+                }}
+              >
+                <LayoutGrid className="h-5 w-5" />
+                Sorted
+              </Link>
+              <Link
+                to="/queue"
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 text-xs"
+                activeProps={{
+                  className:
+                    'flex flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-primary',
+                }}
+              >
+                <ListChecks className="h-5 w-5" />
+                Queue
+              </Link>
+              <Link
+                to="/health"
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 text-xs"
+                activeProps={{
+                  className:
+                    'flex flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-primary',
+                }}
+              >
+                <HeartPulse className="h-5 w-5" />
+                Health
+              </Link>
+              <Link
+                to="/settings"
+                className="flex flex-1 flex-col items-center justify-center gap-0.5 text-xs"
+                activeProps={{
+                  className:
+                    'flex flex-1 flex-col items-center justify-center gap-0.5 text-xs font-semibold text-primary',
+                }}
+              >
+                <Settings className="h-5 w-5" />
+                Settings
+              </Link>
+            </nav>
+          </ScanContextProvider>
+        </ThemeProvider>
         <Toaster position="top-center" />
-        <TanStackDevtools
-          config={{
-            position: 'bottom-right',
-          }}
-          plugins={[
-            {
-              name: 'Tanstack Router',
-              render: <TanStackRouterDevtoolsPanel />,
-            },
-            TanStackQueryDevtools,
-          ]}
-        />
+        {import.meta.env.DEV && (
+          <TanStackDevtools
+            config={{
+              position: 'bottom-right',
+            }}
+            plugins={[
+              {
+                name: 'Tanstack Router',
+                render: <TanStackRouterDevtoolsPanel />,
+              },
+              TanStackQueryDevtools,
+            ]}
+          />
+        )}
 
         <Scripts />
       </body>

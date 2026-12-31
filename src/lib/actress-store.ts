@@ -3,6 +3,7 @@ import { Store } from '@tanstack/store'
 import * as csv from 'csv'
 import { compact, mergeWith, uniq, uniqBy } from 'lodash-es'
 import { actressProviders } from '../providers/repository'
+import { cleanActressAlias } from '../providers/minnano-av/MinnanoAVActressProvider'
 import { thumbsPath } from './config'
 import type { Actor } from '@/model/Actor'
 
@@ -71,8 +72,8 @@ export const searchActress = async (
         (objValue: unknown, srcValue: unknown) => {
           if (Array.isArray(srcValue) || Array.isArray(objValue)) {
             return uniq([
-              ...((srcValue ?? []) as Array<unknown>),
-              ...((objValue ?? []) as Array<unknown>),
+              ...((srcValue ?? []) as unknown[]),
+              ...((objValue ?? []) as unknown[]),
             ])
           }
         },
@@ -84,6 +85,56 @@ export const searchActress = async (
   return result
 }
 
+/** Sets a fresh thumbnail on the matching actress in the list. */
+export const applyThumbnailUpdate = (
+  actors: Actor[],
+  actor: Partial<Actor>,
+  thumbnail: string,
+) => {
+  const match = actors.find(
+    (candidate) =>
+      (actor.jpName !== undefined && candidate.jpName === actor.jpName) ||
+      (actor.enName !== undefined && candidate.enName === actor.enName) ||
+      (actor.jpName !== undefined &&
+        (candidate.aliases?.includes(actor.jpName) ?? false)),
+  )
+  if (match) {
+    match.thumbnail = thumbnail
+  }
+  return match
+}
+
+/**
+ * Looks up a fresh actress image from the actress providers (the
+ * stored one may have gone down) and writes it back to jvThumbs.csv.
+ * Returns the updated actress, or undefined when no provider produced
+ * an image.
+ */
+export const refreshActressThumbnail = async (actor: Partial<Actor>) => {
+  const infos = compact(
+    (
+      await Promise.allSettled(
+        actressProviders.map((provider) => provider.getInfo(actor)),
+      )
+    )
+      .filter((a) => a.status === 'fulfilled')
+      .map((a) => a.value),
+  )
+  const fresh = infos.find((info) => info.thumbnail)
+  if (!fresh) {
+    return undefined
+  }
+  const actors = await fetchActresses()
+  const updated =
+    applyThumbnailUpdate(actors, fresh, fresh.thumbnail) ??
+    applyThumbnailUpdate(actors, actor, fresh.thumbnail)
+  if (updated) {
+    saveActors(actors)
+    return updated
+  }
+  return syncRepository({ ...fresh, thumbnail: fresh.thumbnail }, actors)
+}
+
 export const saveActors = (actors: Actor[]) => {
   const list = uniqBy([...actors].sort(), 'jpName').map((actor) => [
     actor.enName,
@@ -91,7 +142,11 @@ export const saveActors = (actors: Actor[]) => {
     actor.enName?.split(' ').slice(-1)[0] ?? '',
     actor.jpName,
     actor.thumbnail,
-    actor.aliases?.join('|') ?? '',
+    // Aliases sometimes carry bracketed annotations (【旧名】 and the
+    // like) from the source sites; never persist those.
+    uniq((actor.aliases ?? []).map(cleanActressAlias).filter(Boolean)).join(
+      '|',
+    ),
   ])
   fs.writeFileSync(thumbsPath, list.map((row) => row.join(',')).join('\n'))
 }

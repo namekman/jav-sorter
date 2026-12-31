@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { createServerOnlyFn } from '@tanstack/react-start'
-import type { ScanResult } from './scanner'
 import { ScanTable } from './db'
+import type { ScanResult } from './scanner'
 
 export const getAllScans = createServerOnlyFn(async () => {
   await ScanTable.sync()

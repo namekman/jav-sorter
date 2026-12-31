@@ -9,7 +9,8 @@ export const getConfig = () =>
   JSON.parse(fs.readFileSync(configPath, 'utf8')) as Config
 
 export const saveConfig = (config: Config) => {
-  for (const [key, dir] of Object.entries(config)) {
+  for (const key of ['sourceDir', 'targetDir', 'fc2TargetDir'] as const) {
+    const dir = config[key]
     if (!dir || !fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
       throw new Error(
         `${key} is not an existing directory: ${dir || '(empty)'}`,

@@ -1,5 +1,6 @@
-import { Search } from 'lucide-react'
+import { RefreshCw, Search } from 'lucide-react'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import {
   Dialog,
@@ -14,7 +15,7 @@ import { Button } from './ui/button'
 import { Label } from './ui/label'
 import { Combobox } from './ComboBox'
 import type { Actor } from '@/model/Actor'
-import { fetchActressFn } from '@/server/actress'
+import { fetchActressFn, refreshActressImageFn } from '@/server/actress'
 
 const actressQuery = (query: string) =>
   queryOptions({
@@ -28,6 +29,7 @@ export const ActressChooserDialog = ({
   onSubmit: (actress: Actor) => void
 }) => {
   const [selected, setSelected] = useState<Actor>()
+  const [refreshing, setRefreshing] = useState(false)
   const [state, setState] = useState('')
   const { data } = useQuery(actressQuery(state))
   return (
@@ -37,7 +39,7 @@ export const ActressChooserDialog = ({
           <Search />
         </Button>
       </DialogTrigger>
-      <DialogContent className="min-w-2xl max-w-full w-fit">
+      <DialogContent className="max-w-full w-fit sm:min-w-2xl">
         <DialogHeader>
           <DialogTitle>Select Actress</DialogTitle>
         </DialogHeader>
@@ -56,6 +58,42 @@ export const ActressChooserDialog = ({
             value={selected?.jpName ?? ''}
           />
           {selected?.thumbnail && <img src={selected.thumbnail} />}
+          {selected && (
+            <Button
+              type="button"
+              variant="outline"
+              className="cursor-pointer"
+              disabled={refreshing}
+              onClick={async () => {
+                setRefreshing(true)
+                try {
+                  const updated = await refreshActressImageFn({
+                    data: {
+                      jpName: selected.jpName,
+                      enName: selected.enName,
+                    },
+                  })
+                  if (updated?.thumbnail) {
+                    setSelected(updated)
+                    toast.success('Actress image updated in jvThumbs.csv')
+                  } else {
+                    toast.error('No provider returned an image')
+                  }
+                } catch (error) {
+                  toast.error(
+                    error instanceof Error
+                      ? error.message
+                      : 'Image lookup failed',
+                  )
+                } finally {
+                  setRefreshing(false)
+                }
+              }}
+            >
+              <RefreshCw />
+              {refreshing ? 'Looking up…' : 'Look up new image'}
+            </Button>
+          )}
         </div>
         <DialogFooter>
           <DialogClose asChild>

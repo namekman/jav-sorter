@@ -1,11 +1,11 @@
 import { compact } from 'lodash-es'
+import { closePage, openPage } from '../../lib/puppeteer'
 import type { Provider } from '../Provider'
 import type { Page } from 'puppeteer-core'
 import type { Metadata } from '@/model/Metadata'
-import { closePage, openPage } from '../../lib/puppeteer'
 
 export class PaipanConProvider implements Provider {
-  name = 'fc2'
+  name = 'paipancon'
   domain = 'paipancon.com'
 
   private async fetchPaipanconRows(page: Page) {
@@ -24,7 +24,7 @@ export class PaipanConProvider implements Provider {
       return []
     }
   }
-  private fetchPaipanconRow(rows: Array<Array<string>>, name: string) {
+  private fetchPaipanconRow(rows: string[][], name: string) {
     try {
       const row = rows.find(([header]) => header.includes(name))
       return compact(row?.[1]?.split(',').map((p) => p.trim()))

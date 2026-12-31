@@ -1,8 +1,8 @@
 import { compact, trim, uniq } from 'lodash-es'
+import { closePage, openPage } from '../../lib/puppeteer'
 import type { Page } from 'puppeteer-core'
 import type { Provider } from '../Provider'
 import type { Metadata } from '@/model/Metadata'
-import { closePage, openPage } from '../../lib/puppeteer'
 
 const commonMGSPageOptions: Parameters<typeof openPage>[1] = {
   cookies: [

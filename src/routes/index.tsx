@@ -1,12 +1,13 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, ChevronLeft, ChevronRight, Home, Trash } from 'lucide-react'
-import { isNil, merge } from 'lodash-es'
+import { ArrowUp, Home, ScanSearch, SquareCheck } from 'lucide-react'
+import { toast } from 'sonner'
 import { FileTable } from '@/components/FileTable'
-import { listFiles } from '@/server/sorter'
-import { MetadataForm } from '@/components/MetadataForm'
-import { Spinner } from '@/components/ui/spinner'
+import { ManualSearchDialog } from '@/components/ManualSearchDialog'
+import { bulkApplyProvider, providerNames } from '@/lib/bulk'
+import { ScanList } from '@/components/ScanList'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -14,9 +15,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { MetadataChooserDialog } from '@/components/MetadataChooserDialog'
+import { listFiles } from '@/server/sorter'
+import { Spinner } from '@/components/ui/spinner'
 import { Button } from '@/components/ui/button'
-import { Delayer } from '@/components/Delayer'
 import { getConfigFn } from '@/server/config'
 import { useScanContext } from '@/contexts/ScanContext'
 
@@ -32,51 +33,98 @@ const getConfigQuery = queryOptions({
 })
 
 export const Route = createFileRoute('/')({
-  component: Sort,
+  component: Library,
   loader: async ({ context }) => {
     const config = await context.queryClient.ensureQueryData(getConfigQuery)
     return { config }
   },
 })
 
-export function Sort() {
+const normalizeDir = (dir: string) => dir.replace(/[\\/]+$/, '')
+
+const parentDir = (dir: string) => {
+  const parent = normalizeDir(dir).replace(/[\\/][^\\/]*$/, '')
+  if (!parent) {
+    return '/'
+  }
+  return /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent
+}
+
+export function Library() {
   const { config } = Route.useLoaderData()
-  const { scans, queue, remove, update, scan, sort } = useScanContext()
-  const [selected, setSelected] = useState<number>()
+  const navigate = useNavigate()
+  const { scans, queue, scan, sort, update, remove } = useScanContext()
   const [currentDir, setCurrentDir] = useState(config.sourceDir)
+  const [scanFilter, setScanFilter] = useState('')
+  const [scanIssue, setScanIssue] = useState<
+    'all' | 'missing-cover' | 'missing-actors' | 'missing-title'
+  >('all')
+  const filteredScans = useMemo(() => {
+    const needle = scanFilter.trim().toLowerCase()
+    return scans.filter((scan) => {
+      const m = scan.currentMetadata
+      if (scanIssue === 'missing-cover' && m.cover) return false
+      if (scanIssue === 'missing-actors' && m.actors?.length) return false
+      if (scanIssue === 'missing-title' && m.title) return false
+      if (!needle) return true
+      return (
+        scan.path.toLowerCase().includes(needle) ||
+        m.id?.toLowerCase().includes(needle) ||
+        m.title?.toLowerCase().includes(needle) ||
+        m.actors?.some((a) => a.jpName.includes(scanFilter.trim()))
+      )
+    })
+  }, [scans, scanFilter, scanIssue])
+  const [selectMode, setSelectMode] = useState(false)
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const toggleChecked = useCallback((path: string) => {
+    setChecked((current) => {
+      const next = new Set(current)
+      if (next.has(path)) {
+        next.delete(path)
+      } else {
+        next.add(path)
+      }
+      return next
+    })
+  }, [])
+  const [bulkProvider, setBulkProvider] = useState('dmm-ja')
+  const applyBulkProvider = useCallback(() => {
+    const updates = bulkApplyProvider(scans, checked, bulkProvider)
+    for (const entry of updates) {
+      update(entry)
+    }
+    toast.success(
+      updates.length
+        ? `Applied ${bulkProvider} metadata to ${updates.length} scan(s)`
+        : `No selected scan has a ${bulkProvider} candidate`,
+    )
+  }, [scans, checked, bulkProvider, update])
+  const removeChecked = useCallback(() => {
+    for (const path of checked) {
+      remove(path)
+    }
+    setChecked(new Set())
+    setSelectMode(false)
+  }, [checked, remove])
+  const sortChecked = useCallback(() => {
+    for (const path of checked) {
+      sort(path)
+    }
+    setChecked(new Set())
+    setSelectMode(false)
+  }, [checked, sort])
   const {
     data: files,
     refetch,
     isLoading,
   } = useQuery(listDirectoryQuery(currentDir))
 
-  const normalizeDir = (dir: string) => dir.replace(/[\\/]+$/, '')
   const isAtSourceDir =
     normalizeDir(currentDir) === normalizeDir(config.sourceDir)
-  const parentDir = (dir: string) => {
-    const parent = normalizeDir(dir).replace(/[\\/][^\\/]*$/, '')
-    if (!parent) {
-      return '/'
-    }
-    return /^[A-Za-z]:$/.test(parent) ? `${parent}\\` : parent
-  }
   // Only a filesystem root ("/", "Y:\") has no parent to move to.
   const isAtFilesystemRoot =
     normalizeDir(parentDir(currentDir)) === normalizeDir(currentDir)
-  const goToParent = useCallback(() => {
-    setCurrentDir((dir) => parentDir(dir))
-  }, [])
-  const handleNavigate = useCallback((path: string) => {
-    setCurrentDir(path)
-  }, [])
-
-  useEffect(() => {
-    if (!isNil(selected) && !scans[selected]) {
-      setSelected(scans.length ? scans.length - 1 : undefined)
-    } else if (!selected && scans.length) {
-      setSelected(0)
-    }
-  }, [scans, selected])
 
   // The listing only changes on disk when a sorted file leaves the source
   // directory, which also shrinks the scan list. Refetching on every new
@@ -89,16 +137,9 @@ export function Sort() {
     prevScansLength.current = scans.length
   }, [scans.length, refetch])
 
-  const scansRef = useRef(scans)
-  scansRef.current = scans
-
-  const selectedData = useMemo(
-    () => (isNil(selected) ? undefined : scans[selected]),
-    [scans, selected],
-  )
-
   const doneSet = useMemo(() => new Set(scans.map((s) => s.path)), [scans])
   const queueSet = useMemo(() => new Set(queue.map((t) => t.path)), [queue])
+  const busySet = queueSet
   // The executor runs one task per type at a time, so the first queued
   // task of each type is the one currently running.
   const inProgressSet = useMemo(() => {
@@ -112,6 +153,16 @@ export function Sort() {
     }
     return running
   }, [queue])
+
+  const scansRef = useRef(scans)
+  scansRef.current = scans
+
+  const openScan = useCallback(
+    (path: string) => {
+      void navigate({ to: '/scan', search: { path } })
+    },
+    [navigate],
+  )
 
   const handleFileClick = useCallback(
     (item: string, action: 'sort' | 'open' | 'send' | 'preview') => {
@@ -129,93 +180,30 @@ export function Sort() {
             'noopener,noreferrer',
           )
           break
-        case 'open': {
-          const idx = scansRef.current.findIndex(({ path }) => path === item)
-          if (idx !== -1) {
-            setSelected(idx)
+        case 'open':
+          if (scansRef.current.some(({ path }) => path === item)) {
+            openScan(item)
           }
           break
-        }
       }
     },
-    [scan, sort],
+    [scan, sort, openScan],
   )
 
   const handleRefresh = useCallback(() => {
     refetch()
   }, [refetch])
+
   return (
-    <div className="grid grid-cols-[300px_1fr] gap-2 h-full">
-      <div className="w-full flex flex-col gap-2 max-h-192">
-        <div className="grid grid-cols-[30px_150px_30px_30px_30px] gap-2">
-          <Button
-            className="cursor-pointer"
-            variant="ghost"
-            disabled={!selected}
-            onClick={() => {
-              setSelected((s) => (s ?? 0) - 1)
-            }}
-          >
-            <ChevronLeft />
-          </Button>
-          <Select
-            value={`${selected}`}
-            onValueChange={(val) => setSelected(isNil(val) ? undefined : +val)}
-          >
-            <SelectTrigger className="w-full overflow-hidden">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {scans.map((val, idx) => (
-                <SelectItem key={val.path} value={`${idx}`}>
-                  {val.path.split(/[\\/]/).slice(-1)[0]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button
-            className="cursor-pointer"
-            variant="ghost"
-            disabled={isNil(selected) || selected === scans.length - 1}
-            onClick={() => {
-              setSelected((s) => (s ?? 0) + 1)
-            }}
-          >
-            <ChevronRight />
-          </Button>
-          {!isNil(selected) && selectedData && (
-            <MetadataChooserDialog
-              data={selectedData}
-              onSubmit={(metadata) => {
-                update({
-                  path: selectedData.path,
-                  currentMetadata: merge(
-                    selectedData.currentMetadata,
-                    metadata,
-                  ),
-                  reload: true,
-                })
-              }}
-            />
-          )}
-          {!isNil(selected) && (
-            <Button
-              className="cursor-pointer"
-              onClick={() => {
-                selectedData && remove(selectedData.path)
-              }}
-            >
-              <Trash />
-            </Button>
-          )}
-        </div>
+    <div className="flex h-full flex-col gap-3 lg:grid lg:grid-cols-[340px_1fr]">
+      <section className="flex h-[46dvh] flex-col gap-2 lg:h-auto lg:min-h-0">
         <div className="flex items-center gap-1">
           <Button
             variant="ghost"
             className="cursor-pointer"
             title="Parent folder"
             disabled={isAtFilesystemRoot}
-            onClick={goToParent}
+            onClick={() => setCurrentDir((dir) => parentDir(dir))}
           >
             <ArrowUp />
           </Button>
@@ -234,6 +222,15 @@ export function Sort() {
           >
             {currentDir}
           </span>
+          <ManualSearchDialog />
+          <Button
+            variant="outline"
+            className="cursor-pointer"
+            title="Scan every video in this folder, recursively"
+            onClick={() => scan(currentDir)}
+          >
+            <ScanSearch /> Scan folder
+          </Button>
         </div>
         {isLoading ? (
           <Spinner />
@@ -242,21 +239,106 @@ export function Sort() {
             files={files ?? []}
             refresh={handleRefresh}
             onClick={handleFileClick}
-            onNavigate={handleNavigate}
-            selected={selectedData?.path}
+            onNavigate={setCurrentDir}
             inProgress={inProgressSet}
             inQueue={queueSet}
             done={doneSet}
           />
         )}
-      </div>
-      <div>
-        {selectedData && (
-          <Delayer data={selectedData}>
-            <MetadataForm media={selectedData} />
-          </Delayer>
-        )}
-      </div>
+      </section>
+      <section className="flex min-h-0 flex-1 flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Scanned files</h2>
+          <span className="flex items-center gap-1">
+            <span className="text-xs text-muted-foreground">
+              {selectMode
+                ? `${checked.size} selected`
+                : `${scans.length} ready`}
+            </span>
+            {selectMode && (
+              <>
+                <Select value={bulkProvider} onValueChange={setBulkProvider}>
+                  <SelectTrigger className="w-32">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {providerNames.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  variant="outline"
+                  className="cursor-pointer"
+                  disabled={!checked.size}
+                  onClick={applyBulkProvider}
+                >
+                  Apply provider
+                </Button>
+                <Button
+                  variant="outline"
+                  className="cursor-pointer"
+                  disabled={!checked.size}
+                  onClick={sortChecked}
+                >
+                  Sort selected
+                </Button>
+                <Button
+                  variant="ghost"
+                  className="cursor-pointer"
+                  disabled={!checked.size}
+                  onClick={removeChecked}
+                >
+                  Remove
+                </Button>
+              </>
+            )}
+            <Button
+              variant={selectMode ? 'secondary' : 'ghost'}
+              className="cursor-pointer"
+              title="Select files to sort in batch"
+              onClick={() => {
+                setSelectMode((mode) => !mode)
+                setChecked(new Set())
+              }}
+            >
+              <SquareCheck />
+            </Button>
+          </span>
+        </div>
+        <div className="flex gap-2">
+          <Input
+            className="h-9 flex-1"
+            placeholder="Search scans by file, code, title, actress…"
+            value={scanFilter}
+            onChange={(e) => setScanFilter(e.target.value)}
+          />
+          <Select
+            value={scanIssue}
+            onValueChange={(value) => setScanIssue(value as typeof scanIssue)}
+          >
+            <SelectTrigger className="w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All scans</SelectItem>
+              <SelectItem value="missing-cover">Missing cover</SelectItem>
+              <SelectItem value="missing-actors">Missing actresses</SelectItem>
+              <SelectItem value="missing-title">Missing title</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <ScanList
+          scans={filteredScans}
+          busyPaths={busySet}
+          onSelect={openScan}
+          selectable={selectMode}
+          checkedPaths={checked}
+          onToggleChecked={toggleChecked}
+        />
+      </section>
     </div>
   )
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Spinner } from './ui/spinner'
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren } from 'react'
 
 export const Delayer = <T extends object>({
   data,

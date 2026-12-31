@@ -1,6 +1,6 @@
+import { closePage, openPage } from '../../lib/puppeteer'
 import type { ActressProvider } from '../ActressProvider'
 import type { Actor } from '@/model/Actor'
-import { closePage, openPage } from '../../lib/puppeteer'
 
 export class EroDougazoActressProvider implements ActressProvider {
   name = 'ero-dougazou'
@@ -28,7 +28,7 @@ export class EroDougazoActressProvider implements ActressProvider {
             .querySelector('.other_name')
             ?.textContent.split('、')
 
-          const texts: Array<string> = Array.prototype.filter
+          const texts: string[] = Array.prototype.filter
             .call(el.childNodes, (child) => child.nodeType === Node.TEXT_NODE)
             .map((child) => child.textContent.trim())
             .filter(Boolean)

@@ -21,6 +21,18 @@ export type ActressCandidate = {
 }
 
 /**
+ * Alias names on Minnano-AV often carry annotations in brackets, e.g.
+ * `鳥希はな【旧名】` ("former name"). Those annotations are not part of
+ * the name and must not end up in the actress data.
+ */
+export const cleanActressAlias = (name: string) =>
+  name
+    .replace(/【[^】]*】/g, '')
+    .replace(/\[[^\]]*\]/g, '')
+    .split(/[(（]/)[0]
+    .trim()
+
+/**
  * When a search returns several actresses (including duplicate records
  * for the same person), use the first result whose displayed name
  * actually contains the searched name. Results offer the same profile
@@ -71,6 +83,8 @@ export class MinnanoAvActressProvider implements ActressProvider {
           .map((td) => td.querySelector('p')?.textContent.split(/[(（]/)[0]),
       ),
     )
+      .map(cleanActressAlias)
+      .filter(Boolean)
     return { ...actress, thumbnail: thumbnail ?? '', aliases } as Actor
   }
 

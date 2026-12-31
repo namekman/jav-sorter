@@ -11,8 +11,13 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WatchRouteImport } from './routes/watch'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as ScanRouteImport } from './routes/scan'
+import { Route as QueueRouteImport } from './routes/queue'
+import { Route as LibraryRouteImport } from './routes/library'
+import { Route as HealthRouteImport } from './routes/health'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiVideoRouteImport } from './routes/api/video'
+import { Route as ApiLibraryImageRouteImport } from './routes/api/library-image'
 
 const WatchRoute = WatchRouteImport.update({
   id: '/watch',
@@ -22,6 +27,26 @@ const WatchRoute = WatchRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScanRoute = ScanRouteImport.update({
+  id: '/scan',
+  path: '/scan',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const QueueRoute = QueueRouteImport.update({
+  id: '/queue',
+  path: '/queue',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LibraryRoute = LibraryRouteImport.update({
+  id: '/library',
+  path: '/library',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HealthRoute = HealthRouteImport.update({
+  id: '/health',
+  path: '/health',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndexRoute = IndexRouteImport.update({
@@ -34,38 +59,91 @@ const ApiVideoRoute = ApiVideoRouteImport.update({
   path: '/api/video',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiLibraryImageRoute = ApiLibraryImageRouteImport.update({
+  id: '/api/library-image',
+  path: '/api/library-image',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/health': typeof HealthRoute
+  '/library': typeof LibraryRoute
+  '/queue': typeof QueueRoute
+  '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/watch': typeof WatchRoute
+  '/api/library-image': typeof ApiLibraryImageRoute
   '/api/video': typeof ApiVideoRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/health': typeof HealthRoute
+  '/library': typeof LibraryRoute
+  '/queue': typeof QueueRoute
+  '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/watch': typeof WatchRoute
+  '/api/library-image': typeof ApiLibraryImageRoute
   '/api/video': typeof ApiVideoRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/health': typeof HealthRoute
+  '/library': typeof LibraryRoute
+  '/queue': typeof QueueRoute
+  '/scan': typeof ScanRoute
   '/settings': typeof SettingsRoute
   '/watch': typeof WatchRoute
+  '/api/library-image': typeof ApiLibraryImageRoute
   '/api/video': typeof ApiVideoRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/settings' | '/watch' | '/api/video'
+  fullPaths:
+    | '/'
+    | '/health'
+    | '/library'
+    | '/queue'
+    | '/scan'
+    | '/settings'
+    | '/watch'
+    | '/api/library-image'
+    | '/api/video'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/settings' | '/watch' | '/api/video'
-  id: '__root__' | '/' | '/settings' | '/watch' | '/api/video'
+  to:
+    | '/'
+    | '/health'
+    | '/library'
+    | '/queue'
+    | '/scan'
+    | '/settings'
+    | '/watch'
+    | '/api/library-image'
+    | '/api/video'
+  id:
+    | '__root__'
+    | '/'
+    | '/health'
+    | '/library'
+    | '/queue'
+    | '/scan'
+    | '/settings'
+    | '/watch'
+    | '/api/library-image'
+    | '/api/video'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  HealthRoute: typeof HealthRoute
+  LibraryRoute: typeof LibraryRoute
+  QueueRoute: typeof QueueRoute
+  ScanRoute: typeof ScanRoute
   SettingsRoute: typeof SettingsRoute
   WatchRoute: typeof WatchRoute
+  ApiLibraryImageRoute: typeof ApiLibraryImageRoute
   ApiVideoRoute: typeof ApiVideoRoute
 }
 
@@ -85,6 +163,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/scan': {
+      id: '/scan'
+      path: '/scan'
+      fullPath: '/scan'
+      preLoaderRoute: typeof ScanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/queue': {
+      id: '/queue'
+      path: '/queue'
+      fullPath: '/queue'
+      preLoaderRoute: typeof QueueRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/library': {
+      id: '/library'
+      path: '/library'
+      fullPath: '/library'
+      preLoaderRoute: typeof LibraryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/health': {
+      id: '/health'
+      path: '/health'
+      fullPath: '/health'
+      preLoaderRoute: typeof HealthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -99,13 +205,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiVideoRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/library-image': {
+      id: '/api/library-image'
+      path: '/api/library-image'
+      fullPath: '/api/library-image'
+      preLoaderRoute: typeof ApiLibraryImageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  HealthRoute: HealthRoute,
+  LibraryRoute: LibraryRoute,
+  QueueRoute: QueueRoute,
+  ScanRoute: ScanRoute,
   SettingsRoute: SettingsRoute,
   WatchRoute: WatchRoute,
+  ApiLibraryImageRoute: ApiLibraryImageRoute,
   ApiVideoRoute: ApiVideoRoute,
 }
 export const routeTree = rootRouteImport

@@ -1,13 +1,18 @@
-import { useEffect } from 'react'
-import { Play, Plus, Trash } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Play, Plus, RefreshCw, Trash } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from './ui/button'
 import { ActressChooserDialog } from './ActressChooserDialog'
 import type { Media } from '@/model/Media'
+import { refreshActressImageFn } from '@/server/actress'
 import { useAppForm } from '@/hooks/sort.form'
 import { useScanContext } from '@/contexts/ScanContext'
 
 export const MetadataForm = ({ media }: { media: Media }) => {
   const { sort, update, queue } = useScanContext()
+  const [refreshingActor, setRefreshingActor] = useState<number | undefined>(
+    undefined,
+  )
   const form = useAppForm({
     defaultValues: media.currentMetadata,
     onSubmit: () => sort(media.path),
@@ -31,10 +36,12 @@ export const MetadataForm = ({ media }: { media: Media }) => {
         await form.handleSubmit()
       }}
     >
-      <div className="grid grid-cols-[minmax(300px,0.7fr)_minmax(300px,0.3fr)]">
-        <div>
-          <div className="flex gap-2">
-            <div className="my-auto">{media.path}</div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <div className="min-w-0">
+          <div className="flex flex-wrap gap-2">
+            <div className="my-auto min-w-0 flex-1 truncate" title={media.path}>
+              {media.path}
+            </div>
             <form.AppForm>
               <form.SubscribeButton
                 label="Sort"
@@ -75,7 +82,7 @@ export const MetadataForm = ({ media }: { media: Media }) => {
           <form.AppField name="title">
             {(field) => <field.TextField label="Title" />}
           </form.AppField>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <form.AppField name="director">
               {(field) => <field.TextField label="Director" />}
             </form.AppField>
@@ -83,7 +90,7 @@ export const MetadataForm = ({ media }: { media: Media }) => {
               {(field) => <field.TextField label="Series" />}
             </form.AppField>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <form.AppField name="maker">
               {(field) => <field.TextField label="Maker" />}
             </form.AppField>
@@ -91,7 +98,7 @@ export const MetadataForm = ({ media }: { media: Media }) => {
               {(field) => <field.TextField label="Label" />}
             </form.AppField>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <form.AppField name="rating">
               {(field) => <field.TextField label="Rating" />}
             </form.AppField>
@@ -128,7 +135,7 @@ export const MetadataForm = ({ media }: { media: Media }) => {
             {field.state.value?.map((actor, idx) => (
               <div
                 key={idx}
-                className="items-center w-[230px] content-center flex flex-col relative p-4"
+                className="items-center w-full max-w-[230px] content-center flex flex-col relative p-4"
               >
                 <div className="absolute top-3 left-3">
                   <ActressChooserDialog
@@ -170,6 +177,47 @@ export const MetadataForm = ({ media }: { media: Media }) => {
                       />
                     </div>
                   )}
+                  <Button
+                    variant="outline"
+                    type="button"
+                    className="mt-2 cursor-pointer"
+                    disabled={refreshingActor === idx}
+                    title="Look up a new image for this actress and save it to jvThumbs.csv"
+                    onClick={async () => {
+                      setRefreshingActor(idx)
+                      try {
+                        const updated = await refreshActressImageFn({
+                          data: {
+                            jpName: actor.jpName,
+                            enName: actor.enName,
+                          },
+                        })
+                        if (updated?.thumbnail) {
+                          field.setValue((arr) =>
+                            arr!.map((v, arrIdx) =>
+                              idx === arrIdx
+                                ? { ...v, thumbnail: updated.thumbnail }
+                                : v,
+                            ),
+                          )
+                          toast.success('Actress image updated in jvThumbs.csv')
+                        } else {
+                          toast.error('No provider returned an image')
+                        }
+                      } catch (error) {
+                        toast.error(
+                          error instanceof Error
+                            ? error.message
+                            : 'Image lookup failed',
+                        )
+                      } finally {
+                        setRefreshingActor(undefined)
+                      }
+                    }}
+                  >
+                    <RefreshCw />
+                    {refreshingActor === idx ? 'Looking up…' : 'New image'}
+                  </Button>
                 </div>
               </div>
             ))}
