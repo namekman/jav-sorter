@@ -29,8 +29,10 @@ function Watch() {
   }
   return (
     // Fixed to the viewport (over the app shell) so the whole player,
-    // title included, always fits on screen without scrollbars.
-    <div className="fixed inset-0 flex flex-col gap-2 overflow-hidden bg-black p-2">
+    // title included, always fits on screen without scrollbars. The
+    // z-index puts it above the mobile bottom navigation (z-40), which
+    // would otherwise cover the video controls on this screen.
+    <div className="fixed inset-0 z-50 flex flex-col gap-2 overflow-hidden bg-black p-2">
       <div className="flex items-center gap-2">
         <div
           className="min-w-0 flex-1 truncate text-sm text-white"
