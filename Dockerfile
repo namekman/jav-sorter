@@ -31,6 +31,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+# Version comes from package.json at publish time:
+#   docker build --build-arg VERSION=$(node -p "require('./package.json').version") ...
+ARG VERSION=dev
+LABEL org.opencontainers.image.version=$VERSION
+LABEL org.opencontainers.image.title="jav-sorter"
+
 COPY --from=build /app/.output ./.output
 COPY --from=build /app/config ./config
 # The actress database lives in config/ so a mounted config volume can

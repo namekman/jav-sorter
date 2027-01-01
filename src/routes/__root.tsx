@@ -37,7 +37,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
       },
       {
         name: 'viewport',
-        content: 'width=device-width, initial-scale=1',
+        content: 'width=device-width, initial-scale=1, viewport-fit=cover',
       },
       {
         title: 'JAV Sorter',
@@ -78,8 +78,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <ThemeProvider>
           <ScanContextProvider>
             <Header />
-            <div className="m-3 min-h-0 pb-14 lg:pb-0">{children}</div>
-            <nav className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t bg-background lg:hidden">
+            <div className="m-3 min-h-0 min-w-0 pb-[calc(3.5rem+env(safe-area-inset-bottom))] lg:pb-0">
+              {children}
+            </div>
+            <nav className="fixed inset-x-0 bottom-0 z-40 flex h-14 border-t bg-background pb-[env(safe-area-inset-bottom)] lg:hidden">
               <Link
                 to="/"
                 className="flex flex-1 flex-col items-center justify-center gap-0.5 text-xs"

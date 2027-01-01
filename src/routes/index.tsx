@@ -195,8 +195,8 @@ export function Library() {
   }, [refetch])
 
   return (
-    <div className="flex h-full flex-col gap-3 lg:grid lg:grid-cols-[340px_1fr]">
-      <section className="flex h-[46dvh] flex-col gap-2 lg:h-auto lg:min-h-0">
+    <div className="flex h-full min-w-0 flex-col gap-3 lg:grid lg:grid-cols-[340px_1fr]">
+      <section className="flex h-[46dvh] min-w-0 flex-col gap-2 lg:h-auto lg:min-h-0">
         <div className="flex items-center gap-1">
           <Button
             variant="ghost"
@@ -229,7 +229,8 @@ export function Library() {
             title="Scan every video in this folder, recursively"
             onClick={() => scan(currentDir)}
           >
-            <ScanSearch /> Scan folder
+            <ScanSearch />
+            <span className="hidden min-[480px]:inline">Scan folder</span>
           </Button>
         </div>
         {isLoading ? (
@@ -246,7 +247,7 @@ export function Library() {
           />
         )}
       </section>
-      <section className="flex min-h-0 flex-1 flex-col gap-2">
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Scanned files</h2>
           <span className="flex items-center gap-1">
@@ -319,7 +320,7 @@ export function Library() {
             value={scanIssue}
             onValueChange={(value) => setScanIssue(value as typeof scanIssue)}
           >
-            <SelectTrigger className="w-44">
+            <SelectTrigger className="w-32 min-[480px]:w-44">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

@@ -132,6 +132,14 @@ code {
   * {
     @apply border-border outline-ring/50;
   }
+  /* Any element wider than the phone screen makes mobile browsers
+     expand the layout viewport, which then renders the whole page
+     scaled/zoomed. Never allow horizontal overflow of the page. */
+  html,
+  body {
+    overflow-x: hidden;
+    overflow-x: clip;
+  }
   body {
     @apply bg-background text-foreground;
   }

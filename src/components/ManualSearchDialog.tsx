@@ -53,7 +53,8 @@ export const ManualSearchDialog = () => {
     <Dialog>
       <DialogTrigger asChild>
         <Button variant="outline" className="cursor-pointer">
-          <Search /> Manual search
+          <Search />
+          <span className="hidden min-[480px]:inline">Manual search</span>
         </Button>
       </DialogTrigger>
       <DialogContent className="flex max-h-[85vh] max-w-2xl flex-col">
